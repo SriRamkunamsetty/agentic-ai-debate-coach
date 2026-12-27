@@ -1,0 +1,488 @@
+rules_version = '2';
+
+// ===============================================================
+// LOGOS.AI Cloud Firestore Security Rules (Prototype)
+// ===============================================================
+//
+// Assumed Data Model
+// ===============================================================
+//
+// Database: (default) — Cloud Firestore Standard Edition
+//
+// Collection: /users/{userId}
+// Document ID: Firebase Auth UID (must equal request.auth.uid)
+// Contains PII (email, fullName, photoUrl) -> owner-only read/write.
+// Fields:
+//   - uid: string (required, immutable, must equal userId & auth.uid)
+//   - email: string (required, immutable on client update, valid email, <= 254 chars)
+//   - fullName: string (required, 1..120 chars)
+//   - role: string (required, enum ['Learner', 'Debate Coach', 'Educator', 'Administrator'];
+//                   client create MUST be 'Learner'; immutable on client update)
+//   - photoUrl: string | null (optional/nullable, http/https URL, <= 2048 chars)
+//   - authProvider: string (required, 1..64 chars)
+//   - preferredTopics: string (optional, 0..500 chars)
+//   - learningGoals: string (optional, 0..500 chars)
+//   - experienceLevel: string (optional, 1..64 chars)
+//   - createdAt: timestamp (required, immutable, recent on create)
+//   - updatedAt: timestamp (required, recent on create and update)
+//
+// Subcollection: /users/{userId}/sessions/{sessionId}
+// Document ID: session identifier (backend session ID string)
+// Access: owner-only full CRUD (supports orderBy('updatedAt', 'desc') + limit queries).
+// Fields:
+//   - backendSessionId: int (> 0) | string (1..128 chars) (optional, immutable once set)
+//   - title: string (required, 1..300 chars)
+//   - topic: string (required, 0..2000 chars)
+//   - format: string (optional, 1..100 chars)
+//   - assignedPosition: string (optional, 1..100 chars)
+//   - status: string (required, enum ['Active', 'Completed', 'Ended', 'Scheduled', 'Paused'];
+//                     terminal states 'Completed'/'Ended' cannot transition back)
+//   - createdAt: timestamp (required, immutable, recent on create)
+//   - updatedAt: timestamp (required, recent on create and update)
+//
+// Subcollection: /users/{userId}/sessions/{sessionId}/turns/{turnId}
+// Document ID: auto-generated
+// Access: owner-only full CRUD.
+// Note: Parent existence check via exists() is intentionally omitted to avoid
+//       extra read billing and race conditions with non-blocking client sync.
+// Fields:
+//   - turnIndex: int (required, immutable, 0..10000)
+//   - userArgument: string (required, 0..10000 chars)
+//   - opponentPersona: string (required, 1..100 chars)
+//   - opponentRebuttal: string (required, 0..10000 chars)
+//   - rebuttalStrengthPercent: number (required, 0..100)
+//   - coachingTip: string (optional, 0..5000 chars)
+//   - analysisMode: string (optional, 0..64 chars)
+//   - createdAt: timestamp (required, immutable, recent on create)
+//
+// Subcollection: /users/{userId}/drills/{drillId}
+// Document ID: auto-generated
+// Access: owner-only full CRUD.
+// Fields:
+//   - type: string (required, 1..100 chars)
+//   - score: number (required, 0..100)
+//   - verdict: string (optional, 0..300 chars)
+//   - streak: int (optional, 0..100000)
+//   - createdAt: timestamp (required, immutable, recent on create)
+//
+// Subcollection: /users/{userId}/ballots/{ballotId}
+// Document ID: auto-generated
+// Access: owner-only full CRUD.
+// Fields:
+//   - topic: string (required, 0..2000 chars)
+//   - winner: string (optional, 0..120 chars)
+//   - marginSpeakerPoints: number (optional, 0..1000)
+//   - affirmativeOverallPoints: number (optional, 0..1000)
+//   - negativeOverallPoints: number (optional, 0..1000)
+//   - ballotSummary: string (optional, 0..10000 chars)
+//   - analysisMode: string (optional, 0..64 chars)
+//   - createdAt: timestamp (required, immutable, recent on create)
+//
+// Collection: /certificates/{certificateId}
+// Document ID: certificate verification ID
+// Access: publicly readable for verification; all client writes denied
+//         (writes performed exclusively by trusted backend / Admin SDK).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user strictly owns the path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns an existing document via its uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Ensure uid field matches the authenticated user on create (when present)
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is never altered on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required top-level fields exist in a document map
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Enforce strict schema by forbidding any undocumented fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Protect immutable fields from being added, removed, or modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a required string field's type and length bounds
+    function validStringLength(data, field, minLen, maxLen) {
+      return field in data &&
+        data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen;
+    }
+
+    // Validate an optional string field (if present, must be string within bounds)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+          data[field].size() >= minLen &&
+          data[field].size() <= maxLen);
+    }
+
+    // Validate an optional number (int or float) within inclusive bounds
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number &&
+          data[field] >= minVal &&
+          data[field] <= maxVal);
+    }
+
+    // Validate an optional integer within inclusive bounds
+    function isValidOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is int &&
+          data[field] >= minVal &&
+          data[field] <= maxVal);
+    }
+
+    // Validate HTTP/HTTPS URL format
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate email format and RFC max length
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate that a timestamp is recent (within the last 5 minutes, never future)
+    // serverTimestamp() resolves to request.time and always satisfies this check.
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      let allowedFields = [
+        'uid',
+        'email',
+        'fullName',
+        'role',
+        'photoUrl',
+        'authProvider',
+        'preferredTopics',
+        'learningGoals',
+        'experienceLevel',
+        'createdAt',
+        'updatedAt'
+      ];
+      let requiredFields = [
+        'uid',
+        'email',
+        'fullName',
+        'role',
+        'authProvider',
+        'createdAt',
+        'updatedAt'
+      ];
+      let validRoles = ['Learner', 'Debate Coach', 'Educator', 'Administrator'];
+
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        data.uid is string &&
+        data.uid == userId &&
+        data.uid.size() > 0 &&
+        data.uid.size() <= 128 &&
+        isValidEmail(data.email) &&
+        validStringLength(data, 'fullName', 1, 120) &&
+        data.role is string &&
+        data.role in validRoles &&
+        (!('photoUrl' in data) || data.photoUrl == null || isValidUrl(data.photoUrl)) &&
+        validStringLength(data, 'authProvider', 1, 64) &&
+        isValidOptionalString(data, 'preferredTopics', 0, 500) &&
+        isValidOptionalString(data, 'learningGoals', 0, 500) &&
+        isValidOptionalString(data, 'experienceLevel', 1, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBackendSessionId(data) {
+      return !('backendSessionId' in data) ||
+        (data.backendSessionId is int && data.backendSessionId > 0) ||
+        (data.backendSessionId is string &&
+          data.backendSessionId.size() > 0 &&
+          data.backendSessionId.size() <= 128);
+    }
+
+    function isValidSession(data) {
+      let allowedFields = [
+        'backendSessionId',
+        'title',
+        'topic',
+        'format',
+        'assignedPosition',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ];
+      let requiredFields = [
+        'title',
+        'topic',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ];
+      let validStatuses = ['Active', 'Completed', 'Ended', 'Scheduled', 'Paused'];
+
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        isValidBackendSessionId(data) &&
+        validStringLength(data, 'title', 1, 300) &&
+        validStringLength(data, 'topic', 0, 2000) &&
+        isValidOptionalString(data, 'format', 1, 100) &&
+        isValidOptionalString(data, 'assignedPosition', 1, 100) &&
+        data.status is string &&
+        data.status in validStatuses &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionStatusTransition(prevStatus, newStatus) {
+      return prevStatus == newStatus ||
+        (prevStatus == 'Scheduled' && newStatus in ['Active', 'Paused', 'Completed', 'Ended']) ||
+        (prevStatus == 'Active' && newStatus in ['Paused', 'Completed', 'Ended']) ||
+        (prevStatus == 'Paused' && newStatus in ['Active', 'Completed', 'Ended']);
+    }
+
+    function isValidTurn(data) {
+      let allowedFields = [
+        'turnIndex',
+        'userArgument',
+        'opponentPersona',
+        'opponentRebuttal',
+        'rebuttalStrengthPercent',
+        'coachingTip',
+        'analysisMode',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'turnIndex',
+        'userArgument',
+        'opponentPersona',
+        'opponentRebuttal',
+        'rebuttalStrengthPercent',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        data.turnIndex is int &&
+        data.turnIndex >= 0 &&
+        data.turnIndex <= 10000 &&
+        validStringLength(data, 'userArgument', 0, 10000) &&
+        validStringLength(data, 'opponentPersona', 1, 100) &&
+        validStringLength(data, 'opponentRebuttal', 0, 10000) &&
+        data.rebuttalStrengthPercent is number &&
+        data.rebuttalStrengthPercent >= 0 &&
+        data.rebuttalStrengthPercent <= 100 &&
+        isValidOptionalString(data, 'coachingTip', 0, 5000) &&
+        isValidOptionalString(data, 'analysisMode', 0, 64) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDrill(data) {
+      let allowedFields = [
+        'type',
+        'score',
+        'verdict',
+        'streak',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'type',
+        'score',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        validStringLength(data, 'type', 1, 100) &&
+        data.score is number &&
+        data.score >= 0 &&
+        data.score <= 100 &&
+        isValidOptionalString(data, 'verdict', 0, 300) &&
+        isValidOptionalInt(data, 'streak', 0, 100000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBallot(data) {
+      let allowedFields = [
+        'topic',
+        'winner',
+        'marginSpeakerPoints',
+        'affirmativeOverallPoints',
+        'negativeOverallPoints',
+        'ballotSummary',
+        'analysisMode',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'topic',
+        'createdAt'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        validStringLength(data, 'topic', 0, 2000) &&
+        isValidOptionalString(data, 'winner', 0, 120) &&
+        isValidOptionalNumber(data, 'marginSpeakerPoints', 0, 1000) &&
+        isValidOptionalNumber(data, 'affirmativeOverallPoints', 0, 1000) &&
+        isValidOptionalNumber(data, 'negativeOverallPoints', 0, 1000) &&
+        isValidOptionalString(data, 'ballotSummary', 0, 10000) &&
+        isValidOptionalString(data, 'analysisMode', 0, 64) &&
+        data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles — strictly private to owner; zero self-escalation
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+      // Clients may only self-create with role == 'Learner' (no privilege escalation)
+      allow create: if isOwner(userId) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.role == 'Learner' &&
+        isRecent(request.resource.data.createdAt) &&
+        isRecent(request.resource.data.updatedAt);
+
+      // Role, uid, email, and createdAt are immutable on client updates
+      allow update: if isOwner(userId) &&
+        isDocOwner() &&
+        uidNotModified() &&
+        isValidUser(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'role', 'createdAt']) &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        isRecent(request.resource.data.updatedAt);
+
+      allow delete: if isOwner(userId);
+
+      // 2. Debate sessions — full CRUD by owner only
+      match /sessions/{sessionId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidSession(request.resource.data) &&
+          isRecent(request.resource.data.createdAt) &&
+          isRecent(request.resource.data.updatedAt);
+
+        allow update: if isOwner(userId) &&
+          isValidSession(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          (!('backendSessionId' in resource.data) ||
+            request.resource.data.backendSessionId == resource.data.backendSessionId) &&
+          isValidSessionStatusTransition(resource.data.status, request.resource.data.status) &&
+          isRecent(request.resource.data.updatedAt);
+
+        allow delete: if isOwner(userId);
+
+        // 3. Simulation turns — full CRUD by owner only
+        match /turns/{turnId} {
+          allow read: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidTurn(request.resource.data) &&
+            isRecent(request.resource.data.createdAt);
+
+          allow update: if isOwner(userId) &&
+            isValidTurn(request.resource.data) &&
+            areImmutableFieldsUnchanged(['createdAt', 'turnIndex']) &&
+            request.resource.data.createdAt == resource.data.createdAt &&
+            request.resource.data.turnIndex == resource.data.turnIndex;
+
+          allow delete: if isOwner(userId);
+        }
+      }
+
+      // 4. Rhetorical drill history & progress — owner only
+      match /drills/{drillId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidDrill(request.resource.data) &&
+          isRecent(request.resource.data.createdAt);
+
+        allow update: if isOwner(userId) &&
+          isValidDrill(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          request.resource.data.createdAt == resource.data.createdAt;
+
+        allow delete: if isOwner(userId);
+      }
+
+      // 5. Tournament arena adjudication ballots — owner only
+      match /ballots/{ballotId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidBallot(request.resource.data) &&
+          isRecent(request.resource.data.createdAt);
+
+        allow update: if isOwner(userId) &&
+          isValidBallot(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          request.resource.data.createdAt == resource.data.createdAt;
+
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // 6. Public certificate verification — readable by anyone, backend/Admin SDK writes only.
+    // Hardening note: if certificate IDs should not be enumerable in production,
+    // replace `allow read: if true;` with `allow get: if true; allow list: if false;`.
+    match /certificates/{certificateId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // 7. Default deny catch-all — block all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
