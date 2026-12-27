@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+uploads/
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/
+test_*.py
+diagnose_db.py
+view_db.py

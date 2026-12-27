@@ -1,7 +1,8 @@
 # 🎯 LOGOS.AI: Agentic AI Debate Coach & Presentation Analytics Platform
 
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.111.0-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.111%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Next.js-14.2-black.svg?logo=next.js&logoColor=white)](https://nextjs.org)
+[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28.svg?logo=firebase&logoColor=black)](https://firebase.google.com)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org)
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg?logo=react&logoColor=black)](https://react.dev)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-Production-326CE5.svg?logo=kubernetes&logoColor=white)](k8s/)
@@ -39,11 +40,15 @@
 > **Deploying this monorepo on Vercel?** Create two linked Vercel projects (or configure Vercel Services Beta): set Project 1's Root Directory to `frontend` (with `NEXT_PUBLIC_API_BASE_URL=https://<your-api-url>/api/v1`) and Project 2's Root Directory to `backend`. Opening the API URL in a browser renders the interactive **API Gateway Portal** linking directly to `/docs` and the web application.
 
 ### Why LOGOS.AI?
-* **Toulmin Analytical Deconstruction**: Automatically decomposes raw arguments into **Claim, Grounds, Warrant, Backing, Qualifier, and Rebuttal**, generating directed visual dependency graphs to isolate weak logical bridges.
-* **3-Judge WSDC / BP Championship Swarm**: Simulates a competitive tournament adjudication panel (**Judge Matter**, **Judge Manner**, **Judge Method**) awarding speaker scores on a 60–90 tournament scale with split decisions and justification ballots.
-* **Empirical Truth & 20+ Fallacy Matrix**: Extracts statistical assertions for real-time fact verification while scanning arguments against a 20+ cognitive fallacy taxonomy (*Post Hoc, Tu Quoque, Texas Sharpshooter, Equivocation, Fallacy Fallacy*, etc.).
-* **Bi-Directional Neural Audio & Prosody**: Computes speaking WPM cadence, silence ratio, acoustic volume variance, and synthesizes AI opponent rebuttals via `edge-tts` (with 100% deterministic offline fallback).
-* **Enterprise DevOps & Cloud Scale**: Architected with Celery + Redis distributed queues, Alembic schema migrations, multi-stage hardened Docker containers, Kubernetes HPA manifests, Prometheus metrics, and SAST/CVE-hardened GitHub Actions CI/CD.
+* **Firebase Auth + Cloud Firestore**: Production **Google Sign-In** & **Email/Password** authentication (with backend RS256 ID token verification via `POST /api/v1/auth/firebase`, rotating refresh tokens, and automatic local JWT fallback when Firebase keys are absent) paired with owner-isolated **Cloud Firestore** sync (`firestore.rules` + `firestore.indexes.json`).
+* **Real-Time Multi-Provider LLM Gateway (`AI_PROVIDER=auto`)**: Unified failover cascade across **OpenAI / OpenAI-compatible → Groq → Google Gemini → Deterministic Heuristic Fallback** with explicit `analysis_mode` transparency across Argument Analysis, Simulation, Toulmin Parsing, Fact Checking, and the 3-Judge Panel.
+* **Toulmin Analytical Deconstruction**: Decomposes raw arguments into **Claim, Grounds, Warrant, Backing, Qualifier, and Rebuttal** with a real **directed SVG dependency graph** and accurate pre-placeholder completeness scoring.
+* **3-Judge WSDC / BP Championship Swarm**: Simulates a symmetric, unbiased tournament adjudication panel (**Judge Matter**, **Judge Manner**, **Judge Method**) awarding speaker scores on the 65–88 tournament scale.
+* **Empirical Claim Audit & 19-Fallacy Taxonomy**: Extracts statistical/cited assertions for attribution & plausibility auditing while classifying arguments across a canonical **19-fallacy taxonomy** (*Post Hoc, Tu Quoque, Texas Sharpshooter, Equivocation, Fallacy Fallacy*, etc.).
+* **iOS 26 Fluid Liquid Glass UI & Micro-Animations**: Floating frosted pill navbar with spring-sliding active thumb, live animated hero terminal cycling 3 debate scenarios, organic audio waveforms, scroll-reveal choreography, and full `prefers-reduced-motion` support.
+* **Multi-Page ReportLab PDFs & 4-Sheet Excel Exports**: Publication-grade styled PDFs with horizontal score bars and `Page X of Y` footers, 4-sheet `.xlsx` workbooks, real DB certificate tracking, and async Celery task endpoints with safe inline fallback.
+* **End-to-End Dashboards (4 Roles)**: Real telemetry for **Learner** (live weekly deltas, score trend chart, `most_frequent_fallacy` vs `top_fallacy_avoided`), **Coach** (scoped to active `CoachAssignment` cohorts with inline assign & feedback UI), **Educator** (rankings, levels, topic breakdown), and **Admin** (live avg/p95 latency, availability uptime, 7-agent fleet status, audit stream).
+* **Enterprise DevOps & Cloud Scale**: Multi-stage non-root Docker images with build-time `NEXT_PUBLIC_*` args, Kubernetes HPA/PVC/RollingUpdate manifests with internal-only `/metrics`, multi-arch GHCR builds (`linux/amd64,linux/arm64`), and blocking Trivy `CRITICAL` scans.
 
 ---
 
@@ -65,12 +70,22 @@ flowchart TB
         Metrics["/metrics (Prometheus)"]
     end
 
+    subgraph AuthCloud ["Firebase (agentic-ai-debate-coach)"]
+        FB_Auth["Firebase Auth\n(Google + Email/Password)"]
+        FS[("Cloud Firestore (default)\nOwner-Isolated firestore.rules")]
+    end
+
     subgraph Agents ["AI / ML & Swarm Services"]
-        Toulmin["Toulmin 6-Part Engine"]
+        LLM["Multi-Provider LLM Gateway\n(OpenAI -> Groq -> Gemini -> Fallback)"]
+        Toulmin["Toulmin 6-Part Engine\n(Directed SVG Graph)"]
         Swarm["3-Judge WSDC Panel\n(Matter / Manner / Method)"]
-        Fact["FactCheckerAgent\n(Truth Index)"]
-        TTS["Voice Engine\n(edge-tts + PCM fallback)"]
-        Fallacy["20+ Fallacy Classifier"]
+        Fact["FactCheckerAgent"]
+        TTS["Voice Engine\n(edge-tts + sine WAV fallback)"]
+        Fallacy["19-Fallacy Classifier"]
+        LLM --> Toulmin
+        LLM --> Swarm
+        LLM --> Fact
+        LLM --> Fallacy
     end
 
     subgraph Async ["Distributed Compute & Storage"]
@@ -80,7 +95,9 @@ flowchart TB
         Prom["Prometheus + Grafana"]
     end
 
-    Client -->|REST / WebSocket| API
+    Client -->|Google / Email Sign-In| FB_Auth
+    Client -->|Real-time Sync| FS
+    Client -->|REST / WebSocket + JWT| API
     API --> Agents
     API -->|Enqueue Tasks| Redis
     Redis --> Celery
@@ -110,7 +127,7 @@ flowchart TB
 ---
 
 ### 3. Authentication Flow
-> JWT-secured authentication with role-based access control (Learner, Debate Coach, Educator, Administrator) and brute-force lockout protection.
+> Dual-mode authentication powered by **Firebase Authentication** (Google Sign-In & Email/Password with backend RS256 verification and automatic local JWT fallback), role-based access control (Learner, Debate Coach, Educator, Administrator), and brute-force lockout protection.
 
 | Sign Up (`/signup`) | Login (`/login`) |
 |:---:|:---:|
@@ -145,7 +162,7 @@ flowchart TB
 ---
 
 ### 7. Exportable Reports & Verifiable Certificates (`/reports`)
-> Downloadable assessment PDFs, 5-dimension Excel workbooks, personalized coaching plans, and verifiable credential verification.
+> Downloadable multi-page ReportLab assessment PDFs, 4-sheet Excel workbooks (`Session Report`, `Argument Analyses`, `Simulation Turns`, `Coach Feedback`), personalized coaching plans, and verifiable credential tracking.
 
 ![Reports and Certificates](docs/screenshots/12_reports_and_certificates.png)
 
@@ -196,36 +213,34 @@ flowchart TB
 
 ## 🌟 Core Architectural Features
 
-1. **Deterministic Local AI Engine (100% Offline Capable)**:
-   - Built-in heuristic pattern matching and NumPy vector embeddings.
-   - **Zero external API keys required** to run all analysis and simulation features.
-   - Optional plug-and-play adapter for OpenAI-compatible LLMs, Groq, and Google Gemini.
-2. **Stephen Toulmin Argument Deconstruction Engine**:
-   - Decomposes speeches into: **Claim, Data (Grounds), Warrant, Backing, Qualifier, and Rebuttal**.
-   - Generates visual directed dependency graphs (`nodes` and `edges`) for interactive analysis.
-3. **Multi-Agent 3-Judge Tournament Adjudication Swarm**:
-   - **Judge Matter (Content & Logical Rigor)**: Evaluates argumentative depth, substantive evidence, and empirical weight.
-   - **Judge Manner (Rhetoric & Delivery)**: Evaluates persuasive ethos, emotional impact, and delivery.
-   - **Judge Method (Strategy & Responsiveness)**: Evaluates team strategy, rebuttal prioritization, and structure.
-   - Computes official 60–90 scale WSDC ballots with split decisions and speaker margins.
-4. **Empirical Fact-Verification Engine**:
-   - Regex-driven assertion extractor with numerical, statistical, and citation detectors.
-   - Generates an Evidence Truth Index (0–100%) and categorizes unverified empirical claims.
-5. **Expanded 20+ Fallacy Classification Taxonomy**:
-   - *Ad Hominem, Straw Man, False Dilemma, Slippery Slope, Appeal to Authority, Circular Reasoning, Hasty Generalization, Red Herring, Post Hoc Ergo Propter Hoc, Bandwagon Fallacy, Tu Quoque, Appeal to Emotion, Texas Sharpshooter, Genetic Fallacy, No True Scotsman, Non Sequitur, Appeal to Ignorance, Equivocation, Fallacy Fallacy*.
-6. **Distributed Asynchronous Task Processing (Celery + Redis)**:
-   - Offloads acoustic analysis, tournament adjudication, and heavy PDF report compilation to dedicated Celery worker pools across segregated queues (`audio`, `ai_agents`, `reports`).
-7. **Neural Voice Synthesis Engine**:
-   - Generates realistic opponent rebuttals with `edge-tts` and automatic graceful PCM fallback for offline testing.
-8. **Enterprise Database Migrations (Alembic)**:
-   - Version-controlled schema evolutions with zero data loss.
-9. **Observability & Telemetry**:
-   - Native Prometheus metric instrumentation exposing `/metrics` with pre-configured scraping and Grafana dashboards.
-10. **Multi-Stage Production Docker & Kubernetes (K8s)**:
-    - Multi-stage non-root container builds for backend and frontend.
-    - Full Kubernetes manifests: PostgreSQL StatefulSet with persistent storage, Redis, Backend with HPA (Horizontal Pod Autoscaler 2–10 replicas), Celery Worker, Frontend, and Ingress with TLS.
-11. **Comprehensive CI/CD Pipeline (GitHub Actions)**:
-    - Automated Ruff linting, Bandit SAST security scans, Gitleaks secret detection, Pytest test suites, Next.js build validation, and Trivy container vulnerability scanning.
+1. **Multi-Provider Real-Time LLM Gateway (`AI_PROVIDER=auto`)**:
+   - Unified failover in [`backend/services/llm_gateway.py`](backend/services/llm_gateway.py): **OpenAI / OpenAI-compatible → Groq → Google Gemini → Deterministic Heuristic Fallback**.
+   - **Zero API keys required** to run locally; add any single key (`GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY`) to activate live LLM calls across all engines with transparent `analysis_mode` reporting.
+2. **Firebase Authentication & Cloud Firestore**:
+   - **Google Sign-In** & **Email/Password** authentication via [`frontend/src/lib/firebase.js`](frontend/src/lib/firebase.js) and [`AuthCard.js`](frontend/src/components/AuthCard.js), exchanged for backend JWTs + rotating refresh tokens at `POST /api/v1/auth/firebase` (RS256 verified via `firebase-admin` or Google's public X.509 certificates).
+   - Real-time client sync to **Cloud Firestore** ([`frontend/src/lib/firestore.js`](frontend/src/lib/firestore.js)) guarded by owner-isolated [`firestore.rules`](firestore.rules) (role self-escalation blocked, immutable metadata, valid session state transitions, public read-only certificate verification).
+3. **Stephen Toulmin Argument Deconstruction Engine**:
+   - Decomposes speeches into **Claim, Data (Grounds), Warrant, Backing, Qualifier, and Rebuttal**, scoring completeness before populating hints and rendering a real directed SVG dependency graph in `/arena`.
+4. **Symmetric 3-Judge Tournament Adjudication Swarm**:
+   - **Judge Matter**, **Judge Manner**, and **Judge Method** evaluate substantive depth, evidence, fallacies, responsiveness, and rhetoric across all rounds (LLM-backed when configured, symmetric unbiased heuristic fallback offline).
+5. **Empirical Claim Audit & Canonical 19-Fallacy Taxonomy**:
+   - *Ad Hominem, Straw Man, False Dilemma, Slippery Slope, Appeal to Authority, Circular Reasoning, Hasty Generalization, Red Herring, Post Hoc Ergo Propter Hoc, Bandwagon (Ad Populum), Tu Quoque (Whataboutism), Appeal to Emotion, Texas Sharpshooter, Genetic Fallacy, No True Scotsman, Non Sequitur, Appeal to Ignorance, Equivocation, Fallacy Fallacy*.
+6. **Multi-Page ReportLab PDFs, 4-Sheet Excel & Async Celery Exports**:
+   - Styled multi-page PDFs with horizontal score bars and `Page X of Y` footers ([`backend/services/pdf_generator.py`](backend/services/pdf_generator.py)).
+   - 4-sheet `.xlsx` workbooks (`Session Report`, `Argument Analyses`, `Simulation Turns`, `Coach Feedback`).
+   - Async Celery endpoints (`POST /api/v1/reports/export/pdf/{id}/async`, `GET /tasks/{task_id}`, `GET /tasks/{task_id}/download`) with safe inline fallback when Redis is unavailable.
+7. **Live Non-Blocking Voice & Prosody Engine**:
+   - FFmpeg/FFprobe RMS silence/pause/volume analysis with a stdlib **16-bit PCM WAV fallback** when FFmpeg is absent, offloaded via `asyncio.to_thread()`.
+   - `edge-tts` neural opponent synthesis wired to `settings.TTS_VOICE_*` with a smooth 440 Hz sine-wave fallback WAV.
+8. **Hardened Security, Scoring Integrity & Telemetry**:
+   - Server-derived weighted scoring (`POST /api/v1/scoring/calculate` ignores client-supplied score values).
+   - Authenticated fallacy/counterargument endpoints, `hmac.compare_digest` legacy hash check, bounded stale-evicting rate limiter (`TRUST_PROXY_HEADERS`), and rolling avg/p95 latency + availability tracking ([`backend/services/telemetry.py`](backend/services/telemetry.py)).
+9. **Enterprise Migrations (Alembic + Versioned Runner)**:
+   - Real idempotent baseline migration in `backend/alembic/versions/001_initial_schema.py` plus additive schema migrations v1–v4 (including Firebase identity columns on `users`).
+10. **Multi-Stage Production Docker, Kubernetes & CI/CD**:
+    - Build-time `NEXT_PUBLIC_API_BASE_URL` & `NEXT_PUBLIC_FIREBASE_*` args in `Dockerfile.frontend`.
+    - Kubernetes StatefulSet (Postgres 20Gi PVC), Redis (2Gi PVC), HPA (2–10 replicas), zero-downtime `RollingUpdate`, internal-only `/metrics`, and aligned GHCR image URIs.
+    - Multi-arch GHCR publishing (`linux/amd64,linux/arm64`) and blocking Trivy `CRITICAL` scans (`ignore-unfixed: true`).
 
 ---
 
@@ -233,15 +248,19 @@ flowchart TB
 
 | Method | Endpoint | Engine / Service | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/arena/toulmin/parse` | Toulmin Engine | Decomposes text into Claim, Data, Warrant, Backing, Qualifier, Rebuttal + graph |
-| `POST` | `/api/v1/arena/fact-check` | FactCheckerAgent | Audits empirical claims and computes Evidence Truth Index (`0–100%`) |
-| `POST` | `/api/v1/arena/match/adjudicate` | 3-Judge WSDC Swarm | Issues official Matter/Manner/Method ballots (`60–90` speaker scale) |
-| `POST` | `/api/v1/arena/voice/synthesize` | Voice Engine (`edge-tts`) | Synthesizes persona opponent audio stream (`.mp3`/`.wav`) |
-| `POST` | `/api/v1/simulation/turn` | Simulation Engine | Generates contextual persona rebuttals & 20+ fallacy flags |
-| `WS` | `/api/v1/simulation/ws/{session_id}` | Realtime WebSocket | Low-latency interactive debate sparring stream |
-| `POST` | `/api/v1/presentation-analysis/analyze-audio` | Speech Engine | Computes WPM, RMS energy, pause density & filler ratio |
-| `GET` | `/metrics` | Prometheus | OpenMetrics endpoint scraping HTTP latency & throughput |
-| `GET` | `/health` | Operations | Live DB connectivity & latency healthcheck |
+| `POST` | `/api/v1/auth/firebase` | Firebase RS256 Verifier | Exchanges Firebase ID token (Google/Email) for backend JWT + refresh token |
+| `POST` | `/api/v1/arena/toulmin/parse` | Toulmin Engine | Decomposes text into 6 Toulmin parts + directed graph + honest completeness % |
+| `POST` | `/api/v1/arena/fact-check` | FactCheckerAgent | Audits empirical claims, attribution & plausibility |
+| `POST` | `/api/v1/arena/match/adjudicate` | 3-Judge WSDC Swarm | Issues symmetric Matter/Manner/Method ballots (`65–88` scale) |
+| `POST` | `/api/v1/arena/voice/synthesize` | Voice Engine (`edge-tts`) | Synthesizes persona opponent audio stream (`.mp3` / sine `.wav` fallback) |
+| `POST` | `/api/v1/simulation/turn` | Simulation Engine | Generates 5-persona contextual rebuttals & 19-fallacy flags |
+| `WS` | `/api/v1/simulation/ws/{session_id}` | Realtime WebSocket | Non-blocking (`asyncio.to_thread`) interactive debate sparring stream |
+| `POST` | `/api/v1/presentation-analysis/analyze-audio` | Speech Engine | FFmpeg/WAV prosody: WPM, RMS volume, pause density & filler ratio |
+| `POST` | `/api/v1/scoring/calculate` | Scoring Engine | Server-derived 5-dimension weighted score (blocks client forging) |
+| `POST` | `/api/v1/reports/export/pdf/{id}/async` | Celery / ReportLab | Queues multi-page PDF compilation (sync fallback when Redis is absent) |
+| `GET` | `/api/v1/reports/tasks/{task_id}` | Report Tasks | Polls async PDF compilation status (`/download` streams compiled PDF) |
+| `GET` | `/metrics` | Prometheus | Internal OpenMetrics endpoint scraping HTTP latency & throughput |
+| `GET` | `/health` | Operations | Live DB latency + configured LLM provider status |
 
 ---
 
@@ -249,12 +268,13 @@ flowchart TB
 
 | Layer | Technologies |
 |---|---|
-| **Frontend** | Next.js 14 (App Router), React 18, Vanilla CSS Design System, Lucide Icons |
+| **Frontend** | Next.js 14 (App Router), React 18, Vanilla CSS Design System (Liquid Glass & micro-animations), Lucide Icons |
+| **Auth & Cloud Sync** | Firebase Authentication (Google Sign-In & Email/Password), Cloud Firestore (`firestore.rules` + `firestore.indexes.json`) |
 | **Backend** | FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, Uvicorn, WebSockets |
 | **Distributed Tasks** | Celery 5.4, Redis 7.2 |
-| **Databases** | PostgreSQL 16 (Production), SQLite (Local Fallback), MongoDB (Transcripts) |
-| **AI / ML** | Toulmin Engine, Agent Swarm, Heuristic Semantic Hashing, Optional LLM Adapters (Groq / Gemini / OpenAI) |
-| **Audio & Voice** | FFmpeg, Edge-TTS, Soundfile, Librosa (Optional Audio Processing) |
+| **Databases** | PostgreSQL 16 (Production), SQLite (Local Fallback), Cloud Firestore (Client Sync), MongoDB (Optional Transcripts) |
+| **AI / ML & LLM Gateway** | Unified `llm_gateway.py` (`AI_PROVIDER=auto`: OpenAI → Groq → Google Gemini → Heuristic Fallback), Toulmin Engine, 3-Judge WSDC Swarm, Heuristic Semantic Hashing |
+| **Audio & Voice** | FFmpeg (with stdlib 16-bit PCM WAV fallback), Edge-TTS (with sine WAV fallback), Soundfile, Librosa (Optional) |
 | **Reports** | ReportLab (PDF generation), OpenPyXL (Excel workbooks) |
 | **Observability** | Prometheus, Grafana, prometheus-fastapi-instrumentator |
 | **DevOps & K8s** | Docker Multi-stage, Docker Compose, Kubernetes (StatefulSet, Deployment, HPA, Ingress) |
@@ -339,6 +359,7 @@ Access services:
 1. Open a **new terminal window** in the project root:
    ```powershell
    cd frontend
+   cp .env.local.example .env.local   # Configure API base URL & optional Firebase keys
    npm install
    npm run dev
    ```
@@ -415,65 +436,87 @@ Automated multi-stage pipelines in [`.github/workflows/`](.github/workflows/) en
 ## 📁 Repository Structure
 
 ```
-Agentic-AI-Debate-Coach-Presentation-Analysis-Platform/
+agentic-ai-debate-coach/
 ├── backend/
-│   ├── routers/                # 15 Microservice REST API Endpoints
+│   ├── routers/                # 15 Microservice REST API Routers
 │   │   ├── arena.py                # Toulmin, 3-Judge Swarm, Fact-Checker & Voice API
 │   │   ├── argument_analysis.py
-│   │   ├── auth.py
+│   │   ├── auth.py                 # Local JWT + POST /api/v1/auth/firebase exchange
 │   │   ├── coaching.py
-│   │   ├── dashboards.py
+│   │   ├── counterarguments.py
+│   │   ├── dashboards.py           # Learner, Coach, Educator & Admin telemetry
 │   │   ├── fallacy_detection.py
+│   │   ├── feedback.py
+│   │   ├── notifications.py
 │   │   ├── presentation_analysis.py
-│   │   ├── reports.py
-│   │   ├── simulation.py
-│   │   └── ...
-│   ├── services/               # Core AI, Speech, Swarm & Security Engines
-│   │   ├── agent_swarm.py      # 3-Judge WSDC/BP Panel & FactCheckerAgent
-│   │   ├── ai_engine.py        # 20+ Fallacy classifier & Persona engine
+│   │   ├── reports.py              # ReportLab PDF, 4-sheet Excel & async tasks
+│   │   ├── scoring.py              # Server-derived weighted scoring
+│   │   ├── sessions.py
+│   │   ├── simulation.py           # REST + non-blocking WebSocket sparring
+│   │   └── workflows.py
+│   ├── services/               # Core AI, LLM, Speech, Swarm & Security Engines
+│   │   ├── agent_swarm.py      # Symmetric 3-Judge WSDC/BP Panel & FactCheckerAgent
+│   │   ├── ai_engine.py        # 19-fallacy classifier & Persona engine
+│   │   ├── firebase_auth.py    # RS256 Firebase ID token verification
+│   │   ├── llm_gateway.py      # OpenAI -> Groq -> Gemini -> heuristic cascade
+│   │   ├── pdf_generator.py    # Multi-page ReportLab PDF builder
 │   │   ├── security.py
-│   │   ├── speech_engine.py
+│   │   ├── speech_engine.py    # FFmpeg + stdlib 16-bit PCM WAV fallback
+│   │   ├── telemetry.py        # Rolling avg/p95 latency & availability metrics
 │   │   ├── toulmin_engine.py   # Stephen Toulmin 6-component argument engine
-│   │   └── voice_engine.py     # Edge-TTS Neural voice & PCM tone generator
+│   │   └── voice_engine.py     # Edge-TTS neural voice & sine-wave WAV fallback
+│   ├── tests/                  # Arena, Firebase Auth & Dashboards/Reports pytest suites
 │   ├── alembic/                # Version-controlled database migrations
 │   ├── celery_app.py           # Celery distributed task routing & app instance
-│   ├── tasks.py                # Distributed async Celery workers (audio/adjudication)
 │   ├── config.py               # Settings & Pydantic env validation
 │   ├── database.py             # SQLite/PostgreSQL/MongoDB engine
-│   ├── main.py                 # FastAPI Application entrypoint + Prometheus scraper
+│   ├── main.py                 # FastAPI entrypoint + Prometheus /metrics & /health
+│   ├── middleware.py           # Security headers & bounded evicting rate limiter
+│   ├── migrations.py           # Additive SQLite/DB schema migrations (v1–v4)
 │   ├── models.py               # SQLAlchemy ORM database models
 │   ├── schemas.py              # Pydantic request/response schemas
+│   ├── tasks.py                # Distributed async Celery workers (audio/ai/reports)
 │   ├── view_db.py              # Built-in database CLI inspection tool
 │   └── requirements.txt        # Python backend dependencies
 ├── frontend/
 │   ├── src/
-│   │   ├── app/                # Next.js App Router pages
+│   │   ├── app/                # Next.js App Router pages (15 compiled routes)
 │   │   │   ├── about/          # Platform architecture & mission overview
-│   │   │   ├── arena/          # Tournament Arena, Toulmin Graph & Judge Panel
-│   │   │   ├── dashboard/      # Role-based analytics dashboards
+│   │   │   ├── arena/          # Tournament Arena, SVG Toulmin Graph & Judge Panel
+│   │   │   ├── auth/           # Shared auth callback/flow route
+│   │   │   ├── dashboard/      # 4-role real-time analytics dashboards
 │   │   │   ├── drills/         # Rhetorical Gymnasium (Fallacy Blitz, Cadence Metronome)
-│   │   │   ├── login/          # User login
+│   │   │   ├── login/          # Firebase Google / Email & local JWT login
 │   │   │   ├── notifications/  # Alert stream
 │   │   │   ├── presentation/   # Vocal metrics suite
-│   │   │   ├── reports/        # PDF/XLSX export & verification
+│   │   │   ├── reports/        # Multi-page PDF/XLSX export & verification
 │   │   │   ├── signup/         # Account registration
-│   │   │   ├── simulation/     # AI debate terminal with voice synthesis
-│   │   │   ├── layout.js       # Global layout & single navbar
-│   │   │   └── page.js         # Landing page
-│   │   ├── components/         # Reusable React components (Navbar, etc.)
-│   │   └── lib/api.js          # Unified API client
+│   │   │   ├── simulation/     # 5-persona AI debate terminal with TTS
+│   │   │   ├── globals.css     # Liquid-glass design system & micro-animations
+│   │   │   ├── layout.js       # Global layout, aurora background & PageMotion
+│   │   │   └── page.js         # Landing page with animated HeroTerminal
+│   │   ├── components/         # AuthCard, Footer, HeroTerminal, Navbar, PageMotion
+│   │   └── lib/                # api.js, firebase.js, firestore.js
+│   ├── .env.local.example      # Frontend API & Firebase config template
 │   └── package.json
 ├── k8s/                        # Production Kubernetes Manifests (StatefulSet, HPA, Ingress)
 ├── monitoring/                 # Prometheus & Grafana scrape configs
 ├── .github/workflows/          # Enterprise CI/CD pipelines (SAST, CVE, Lint, Buildx)
-├── ai-ml/                      # Standalone AI/ML subservice
+├── ai-ml/                      # Standalone AI/ML subservice (19-fallacy taxonomy)
 │   ├── app/                    # Multi-provider LLM routing (Groq/Gemini/Local)
-│   └── tests/                  # Offline AI test suite
+│   └── tests/                  # Offline pytest suite (24/24) & demo scripts
 ├── docs/
 │   └── screenshots/            # High-resolution UI & output captures
+├── .firebaserc                 # Firebase project alias (agentic-ai-debate-coach)
+├── firebase.json               # Firebase Auth & Firestore deployment config
+├── firestore.rules             # Owner-isolated Cloud Firestore security rules
+├── firestore.indexes.json      # Cloud Firestore composite indexes
 ├── docker-compose.yml          # 7-container production orchestration
 ├── Dockerfile.backend          # Hardened multi-stage non-root backend image
 ├── Dockerfile.frontend         # Multi-stage optimized Next.js production image
+├── BACKEND_AIML_ANALYSIS.md    # Historical baseline audit + 2026-12 upgrade notes
+├── LOCAL_RUN_GUIDE.md          # Step-by-step local run, Firebase & LLM guide
+├── ruff.toml                   # Ruff linting configuration
 └── README.md
 ```
 
@@ -481,16 +524,28 @@ Agentic-AI-Debate-Coach-Presentation-Analysis-Platform/
 
 ## 🧪 Testing & Validation
 
-Run comprehensive unit and integration tests across backend, AI swarm, and ML layers:
+All **55 automated tests** pass across unit, integration, Firebase, Dashboard/Report, AI/ML, and live HTTP smoke suites:
 
 ```powershell
-# 1. Toulmin Engine, 3-Judge Swarm & Voice Synthesis tests
+# 1. Standalone AI/ML offline suite (all 19 fallacies) — 24/24 passed
+python -m pytest -q ai-ml/tests/test_offline.py
+
+# 2. Toulmin Engine, 3-Judge Swarm & Voice Synthesis — 4/4 passed
 python backend/tests/test_arena_engines.py
 
-# 2. Standalone AI/ML offline verification (expanded 20+ fallacies)
-python -m pytest -p no:hypothesis -p no:hypothesispytest ai-ml/tests/test_offline.py
+# 3. Firebase Auth RS256 exchange & migration v4 — 4/4 passed
+PYTHONPATH=backend python -m pytest -q backend/tests/test_firebase_auth.py
 
-# 3. Next.js Frontend Production Build verification
+# 4. Dashboards (all 4 roles) + ReportLab PDF / 4-sheet Excel / async fallback — 5/5 passed
+PYTHONPATH=backend python -m pytest -q backend/tests/test_dashboards_and_reports.py
+
+# 5. Core backend integration tests — 11/11 passed
+PYTHONPATH=backend python -m pytest -q backend/test_ai_backend.py
+
+# 6. Live HTTP smoke test (with uvicorn running on :8000) — 7/7 passed
+$env:BASE_URL="http://127.0.0.1:8000"; $env:RUN_LIVE_API_TESTS="1"; python -m unittest backend/test_api.py -v
+
+# 7. Next.js Frontend Production Build (15/15 static routes)
 npm run build --prefix frontend
 ```
 

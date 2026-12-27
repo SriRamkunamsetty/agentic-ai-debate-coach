@@ -5,8 +5,8 @@ Analysis Platform spec:
 
 - **Module 4 — Argument Analysis Engine**: scores an argument's claim,
   evidence, clarity, relevance, and logical consistency.
-- **Module 5 — Logical Fallacy Detection Engine**: scans an argument for 8
-  known logical fallacies and suggests corrections.
+- **Module 5 — Logical Fallacy Detection Engine**: scans an argument for **19**
+  supported logical fallacies and suggests corrections.
 
 Both modules are implemented as independent **agents** that follow the same
 shared pattern (`BaseAgent`), so other teammates building the remaining
@@ -36,20 +36,9 @@ an LLM. It is provider-aware and safe to run without credentials:
 - `AI_ML_MODE=local` never makes network calls and is recommended for demos, tests, and offline development.
 - `AI_ML_MODE=provider` requires the configured Groq/Gemini credentials and returns provider errors instead of silently falling back.
 
+When provider mode is used, it tries **Groq** first (fast, generous free tier), then **automatically falls back to Gemini** after retries (quota exhausted, rate-limited, no key set, or model unavailable) using the exact same prompt. If both fail, it raises the original Groq error so you can see what actually went wrong.
+
 The local implementation is dependency-free and explainable. It is a prototype fallback, not a substitute for a trained classifier or an evaluated LLM.
-
-`app/llm_client.py` is the single shared function both agents call to reach
-an LLM. When provider mode is used, it is provider-aware:
-
-1. It tries **Groq** first (fast, generous free tier).
-2. If Groq fails after its own retries (quota exhausted, rate-limited, no
-   key set, model unavailable) it **automatically falls back to Gemini**
-   using the exact same prompt — no code changes needed anywhere else.
-3. If both fail, it raises the original Groq error so you can see what
-   actually went wrong.
-
-This means the app keeps working even if one provider's free tier runs out
-mid-session.
 
 ---
 
@@ -67,7 +56,7 @@ mid-session.
 ## 3. Setup
 
 ```bash
-cd agents-restructured
+cd ai-ml
 
 # Create and activate a virtual environment
 python -m venv venv
@@ -193,18 +182,19 @@ agents behave correctly across the full range of expected inputs.
 }
 ```
 
-Supported fallacy types: **Ad Hominem, Straw Man, False Dilemma, Slippery
-Slope, Appeal to Authority, Circular Reasoning, Hasty Generalization, Red
-Herring.**
+Supported fallacy types (19 total): **Ad Hominem, Straw Man, False Dilemma, Slippery Slope, Appeal to Authority, Circular Reasoning, Hasty Generalization, Red Herring, Post Hoc Ergo Propter Hoc, Bandwagon (Ad Populum), Tu Quoque (Whataboutism), Appeal to Emotion, Texas Sharpshooter, Genetic Fallacy, No True Scotsman, Non Sequitur, Appeal to Ignorance, Equivocation, Fallacy Fallacy.**
+
+> **Note:** For the integrated FastAPI backend's unified multi-provider LLM gateway (`OpenAI → Groq → Gemini → heuristic fallback`), see [`../backend/services/llm_gateway.py`](../backend/services/llm_gateway.py). All 19 fallacies in this standalone package are regression-tested offline in `tests/test_offline.py` (`24/24` passing).
 
 ---
 
 ## 6. Project structure
 
 ```
-agents-restructured/
+ai-ml/
 ├── app/
 │   ├── config.py                    # loads API keys/model names from .env
+│   ├── deterministic.py             # local 19-fallacy & scoring fallback engine
 │   ├── llm_client.py                # Groq-primary/Gemini-fallback LLM caller
 │   ├── run_flow.py                  # CLI entry point — run this to analyze text
 │   └── agents/
@@ -213,7 +203,8 @@ agents-restructured/
 │       └── fallacy_detection_agent.py
 ├── tests/
 │   ├── test_agents_demo.py          # quick demo of both agents
-│   └── test_fallacies.py            # 12-case accuracy test
+│   ├── test_fallacies.py            # fallacy accuracy / manual review script
+│   └── test_offline.py              # 24/24 offline regression suite (19 fallacies)
 ├── requirements.txt
 └── .env                              # you create this — never commit it
 ```
