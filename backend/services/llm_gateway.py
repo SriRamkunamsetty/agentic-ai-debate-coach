@@ -76,7 +76,7 @@ class LLMGateway:
                 "name": "gemini",
                 "api_key": gemini_key,
                 "base_url": GEMINI_OPENAI_BASE,
-                "model": getattr(settings, "GEMINI_MODEL", "gemini-2.0-flash") or "gemini-2.0-flash",
+                "model": getattr(settings, "GEMINI_MODEL", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite",
             })
 
         if mode in {"openai", "llm", "builtin", "groq", "gemini"}:
