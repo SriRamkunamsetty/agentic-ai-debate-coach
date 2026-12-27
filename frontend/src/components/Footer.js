@@ -42,7 +42,7 @@ export default function Footer() {
         />
         <span>LOGOS.AI</span>
       </div>
-      <div>© 2026 RHETORICAL INTELLIGENCE SYSTEMS. ALL RIGHTS RESERVED.</div>
+      <div>ALL PATENT RIGHTS &amp; DEVELOPED BY MOHAN SRIRAM KUNAMSETTY</div>
       <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
         <Link href="/about">ABOUT</Link>
         <Link href="/arena">ARENA</Link>
