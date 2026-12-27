@@ -6,9 +6,10 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, stat
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from config import settings
+from config import IS_VERCEL, settings
 from database import get_db
 from services.firebase_auth import verify_firebase_id_token
 from services.security import new_refresh_token, record_audit, token_hash, utc_now_naive
@@ -53,12 +54,81 @@ def decode_access_token(token: str) -> dict:
     return payload
 
 
+def _rehydrate_ephemeral_user(payload: dict, db: Session) -> Optional[models.User]:
+    """Re-create a verified JWT's user row on ephemeral Vercel SQLite cold starts.
+
+    On Vercel serverless without a shared PostgreSQL DATABASE_URL, each function
+    instance has its own /tmp/logos_ai.db. Parallel dashboard requests can land on
+    a fresh instance where the signed-in user row does not yet exist, causing 401
+    bounces back to /login. This helper ONLY runs on Vercel SQLite fallback mode
+    and ONLY after decode_access_token() has cryptographically verified SECRET_KEY.
+    """
+    email = (payload.get("sub") or "").strip().lower()
+    user_id = payload.get("user_id")
+    if not email or not isinstance(user_id, int):
+        return None
+
+    existing_by_email = db.query(models.User).filter(models.User.email == email).first()
+    if existing_by_email is not None:
+        return existing_by_email if existing_by_email.is_active else None
+
+    role = payload.get("role")
+    if role not in VALID_ROLES:
+        role = "Learner"
+
+    display_name = (payload.get("full_name") or email.split("@")[0] or "Debater").strip()[:120]
+    firebase_uid = (payload.get("firebase_uid") or "").strip() or None
+    auth_provider = (payload.get("auth_provider") or "firebase").strip()
+    photo_url = (payload.get("photo_url") or "").strip() or None
+
+    # Reserve the original user_id when free so /dashboards/learner/{id} matches.
+    id_taken = db.query(models.User.id).filter(models.User.id == user_id).first() is not None
+    kwargs = dict(
+        email=email,
+        hashed_password=hash_password(secrets.token_urlsafe(32)),
+        full_name=display_name,
+        role=role,
+        experience_level="Intermediate",
+        preferred_topics="Technology, Ethics, Policy",
+        presentation_domains="Public Speaking, Keynotes, Parliamentary",
+        learning_goals="Reduce filler words, Master cross-examination counterarguments",
+        coaching_preferences="Real-time alerts, Post-session logic audits",
+        firebase_uid=firebase_uid,
+        auth_provider=auth_provider,
+        photo_url=photo_url,
+        last_login_at=utc_now_naive(),
+    )
+    if not id_taken:
+        kwargs["id"] = user_id
+
+    user = models.User(**kwargs)
+    try:
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return user
+    except IntegrityError:
+        db.rollback()
+        return (
+            db.query(models.User)
+            .filter((models.User.id == user_id) | (models.User.email == email))
+            .first()
+        )
+
+
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> models.User:
     payload = decode_access_token(token)
     user_id = payload.get("user_id")
     if not isinstance(user_id, int):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token claims.")
+    ephemeral_sqlite = IS_VERCEL and settings.DATABASE_URL.startswith("sqlite")
+    token_email = (payload.get("sub") or "").strip().lower()
     user = db.query(models.User).filter(models.User.id == user_id).first()
+    if user and ephemeral_sqlite and token_email and user.email != token_email:
+        # On ephemeral Vercel SQLite, separate cold containers can independently assign id=1.
+        user = db.query(models.User).filter(models.User.email == token_email).first()
+    if not user and ephemeral_sqlite:
+        user = _rehydrate_ephemeral_user(payload, db)
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authenticated user is inactive or missing.")
     return user
@@ -79,8 +149,17 @@ def _issue_refresh_token(user: models.User, db: Session) -> str:
 
 
 def _token_for_user(user: models.User, db: Session, *, is_new_user: Optional[bool] = None) -> dict:
+    claims = {
+        "sub": user.email,
+        "user_id": user.id,
+        "role": user.role,
+        "full_name": user.full_name,
+        "firebase_uid": user.firebase_uid,
+        "auth_provider": user.auth_provider or "local",
+        "photo_url": user.photo_url,
+    }
     payload = {
-        "access_token": create_access_token({"sub": user.email, "user_id": user.id, "role": user.role}),
+        "access_token": create_access_token(claims),
         "token_type": "bearer",
         "user_id": user.id,
         "role": user.role,
